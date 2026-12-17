@@ -13,7 +13,8 @@
  * Usage: node scripts/test-attachments.mjs [path/to/fixture.png]
  */
 
-import { createRequire } from 'node:module'
+import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -21,7 +22,41 @@ import { pathToFileURL } from 'node:url'
 
 import { saveImages } from '../lib/images.js'
 
-const APP = 'C:/Program Files/DSH NEXT/resources/app/node_modules'
+/** Locate the installed DSH (resources/app or resources/app.asar). */
+function locateInstall() {
+  const candidates = [
+    process.env.DSH_INSTALL_DIR,
+    'C:\\Program Files\\DSH NEXT\\resources\\app.asar',
+    'C:\\Program Files\\DSH NEXT\\resources\\app',
+    'C:\\Program Files\\DSH\\resources\\app.asar',
+    'C:\\Program Files\\DSH\\resources\\app',
+    path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'DSH NEXT', 'resources', 'app.asar'),
+    path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'DSH NEXT', 'resources', 'app')
+  ].filter((value) => typeof value === 'string' && value.length > 0)
+  return candidates.find((dir) => existsSync(dir))
+}
+
+const INSTALL = locateInstall()
+if (INSTALL === undefined) {
+  console.error('DSH installation not found; set DSH_INSTALL_DIR to resources/app.asar or resources/app')
+  process.exit(1)
+}
+if (/\.asar(?:$|[\\/])/i.test(INSTALL) && !process.versions.electron && process.env.DSH_ATTACH_REEXEC !== '1') {
+  // Plain Node cannot read inside an ASAR archive: re-run this test under the
+  // DSH Electron runtime (ELECTRON_RUN_AS_NODE=1), which can.
+  const exe = [process.env.DSH_NODE_EXECUTABLE, 'C:\\Program Files\\DSH NEXT\\DSH NEXT.exe']
+    .find((value) => typeof value === 'string' && value.length > 0 && existsSync(value))
+  if (exe === undefined) {
+    console.error('DSH is packed in app.asar; set DSH_NODE_EXECUTABLE to DSH NEXT.exe')
+    process.exit(1)
+  }
+  const result = spawnSync(exe, [import.meta.filename, ...process.argv.slice(2)], {
+    stdio: 'inherit',
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', DSH_ATTACH_REEXEC: '1', DSH_INSTALL_DIR: INSTALL }
+  })
+  process.exit(result.status === null ? 1 : result.status)
+}
+const APP = path.join(INSTALL, 'node_modules')
 const FIXTURE =
   process.argv[2] ||
   path.resolve(import.meta.dirname, '..', 'comfyui-output', '20261025-132523_dsh_comfy_00001_.png')
@@ -36,7 +71,7 @@ function check(label, condition, detail = '') {
 }
 
 async function importHarness(relative) {
-  return import(pathToFileURL(`${APP}/${relative}`).href)
+  return import(pathToFileURL(path.join(APP, relative)).href)
 }
 
 const { Context } = await importHarness('@deepseek-ai/cordis/lib/index.js')

@@ -17,7 +17,9 @@ import { buildTxt2ImgGraph, comboChoices, resolveCheckpoint, resolveChoice } fro
 import { discoverInstall } from '../lib/discover.js'
 import { generateImage } from '../lib/generate.js'
 import { probeServer } from '../lib/http.js'
+import { resolveOutputDir } from '../lib/images.js'
 import { createRuntime } from '../lib/runtime.js'
+import { sessionCwd } from '../lib/session-cwd.js'
 import { createComfyTools } from '../lib/tools.js'
 
 const APP_TOOLS = 'C:/Program Files/DSH NEXT/resources/app/node_modules/@deepseek-ai/dsh-tools/lib/index.js'
@@ -43,6 +45,22 @@ check('baseUrl trim', overridden.baseUrl === 'http://192.168.1.9:9000', overridd
 check('remote isLocal false', overridden.isLocal === false)
 check('width coerced', overridden.width === 640)
 check('steps clamped', overridden.steps === 200, String(overridden.steps))
+
+console.log('== session cwd (working-directory service) ==')
+const session = { header: { cwd: 'C:\\original-project' } }
+const exec = { agent: { session } }
+const workingDirCtx = { get: (name) => (name === 'workingDirectory' ? { get: () => 'C:\\moved-project' } : undefined) }
+check('falls back to session.header.cwd', sessionCwd(undefined, exec) === 'C:\\original-project')
+check('prefers ctx.workingDirectory.get(session)', sessionCwd(workingDirCtx, exec) === 'C:\\moved-project')
+check(
+  'output dir follows the effective working directory',
+  resolveOutputDir({ outputDir: '' }, exec, workingDirCtx) === path.join('C:\\moved-project', 'comfyui-output')
+)
+check(
+  'output dir falls back to header.cwd',
+  resolveOutputDir({ outputDir: '' }, exec) === path.join('C:\\original-project', 'comfyui-output')
+)
+check('no session -> undefined', sessionCwd(workingDirCtx, {}) === undefined)
 
 console.log('== comboChoices ==')
 check('classic list', comboChoices([[['a'], {}]]).length === 0) // intentional: nested list is not the spec shape
@@ -108,14 +126,21 @@ if (!probe.available) {
   check('inventory has sampler', snapshot.inventory.samplers.includes('dpmpp_2m'))
 
   console.log('== harness schema subset ==')
-  const harness = await import(pathToFileURL(APP_TOOLS).href)
-  for (const tool of createComfyTools(runtime)) {
-    try {
-      harness.assertSupportedJsonSchema(tool.output.schema)
-      harness.assertObjectJsonSchema(tool.parameters)
-      check(`schema ${tool.name}`, true)
-    } catch (error) {
-      check(`schema ${tool.name}`, false, error.message)
+  let harness
+  try {
+    harness = await import(pathToFileURL(APP_TOOLS).href)
+  } catch {
+    console.log('  skip: installed DSH is packed in app.asar; run `npm run test:dsh` for the host schema check')
+  }
+  if (harness !== undefined) {
+    for (const tool of createComfyTools(runtime)) {
+      try {
+        harness.assertSupportedJsonSchema(tool.output.schema)
+        harness.assertObjectJsonSchema(tool.parameters)
+        check(`schema ${tool.name}`, true)
+      } catch (error) {
+        check(`schema ${tool.name}`, false, error.message)
+      }
     }
   }
 

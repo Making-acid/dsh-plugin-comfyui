@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-comfyui",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Local ComfyUI image generation for DeepSeek Harness: finds or starts the ComfyUI installed on this computer and turns an image request into a real picture, attached in chat. / 让 DeepSeek Harness 用本机 ComfyUI 真正生图：自动查找或启动本地服务，在对话里完成文生图并附图。",
   "type": "module",
   "main": "index.js",
